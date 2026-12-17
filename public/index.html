@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080a10" />
+  <meta name="description" content="Jojo MP3 Converter — Ubah link YouTube jadi MP3 berkualitas tinggi lengkap dengan trim audio, bass boost, dan visualizer." />
+  <title>Jojo MP3 Converter</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff3b5c'/%3E%3Cstop offset='100%25' stop-color='%23ff8847'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='14' y='30' width='6' height='18' rx='3' fill='white'/%3E%3Crect x='24' y='18' width='6' height='30' rx='3' fill='white'/%3E%3Crect x='34' y='24' width='6' height='24' rx='3' fill='white'/%3E%3Crect x='44' y='14' width='6' height='34' rx='3' fill='white'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-3" aria-hidden="true"></div>
+
+  <main class="container">
+    <header class="topbar">
+      <a href="/" class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Jojo<span class="accent">MP3</span></span>
+          <span class="brand-sub">Studio Converter</span>
+        </div>
+      </a>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="serverStatus">
+          <span class="dot"></span>
+          <span id="serverStatusText">Siap digunakan</span>
+        </div>
+        <button type="button" id="themeToggle" class="theme-btn" title="Ganti tema Gelap/Terang" aria-label="Ganti tema">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-kicker">
+        <span class="kicker-dot"></span>
+        <span>YouTube to MP3 • Hi-Fi Audio + Trim &amp; Efek</span>
+      </div>
+      <h1>Convert YouTube ke <span class="gradient-text">MP3</span> Sekejap</h1>
+      <p>Tempel 1 link YouTube, atur kualitas, potong durasi atau tambah Bass Boost, lalu langsung putar &amp; unduh.</p>
+    </section>
+
+    <section class="card converter-card" id="converterCard">
+      <form id="convertForm" novalidate>
+        <label for="urlInput" class="sr-only">Link YouTube</label>
+        <div class="input-row">
+          <div class="input-wrapper">
+            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            <input
+              type="url"
+              id="urlInput"
+              placeholder="Tempel link YouTube di sini (https://youtu.be/...)"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <button type="button" id="clearBtn" class="icon-btn hidden" title="Hapus link" aria-label="Hapus link">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+            <button type="button" id="pasteBtn" class="paste-btn" title="Tempel dari clipboard">
+              Tempel
+            </button>
+          </div>
+
+          <button type="submit" id="convertBtn" class="primary-btn">
+            <span class="btn-label">Convert ke MP3</span>
+            <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M5 12h14M13 5l7 7-7 7"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Baris Kualitas & Kontrol -->
+        <div class="options-row">
+          <div class="quality-group" role="radiogroup" aria-label="Kualitas Audio MP3">
+            <span class="option-label">Kualitas</span>
+            <button type="button" class="chip" data-bitrate="128">128k</button>
+            <button type="button" class="chip active" data-bitrate="192">192k</button>
+            <button type="button" class="chip" data-bitrate="256">256k</button>
+            <button type="button" class="chip" data-bitrate="320">320k <span class="chip-tag">HQ</span></button>
+            <span id="estSizeBadge" class="est-badge hidden">~0 MB</span>
+          </div>
+
+          <div class="options-right">
+            <button type="button" id="studioToggleBtn" class="studio-toggle" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="4" y1="21" x2="4" y2="14"/>
+                <line x1="4" y1="10" x2="4" y2="3"/>
+                <line x1="12" y1="21" x2="12" y2="12"/>
+                <line x1="12" y1="8" x2="12" y2="3"/>
+                <line x1="20" y1="21" x2="20" y2="16"/>
+                <line x1="20" y1="12" x2="20" y2="3"/>
+                <circle cx="4" cy="12" r="2"/>
+                <circle cx="12" cy="10" r="2"/>
+                <circle cx="20" cy="14" r="2"/>
+              </svg>
+              <span>Trim &amp; Efek</span>
+              <span id="studioActiveCount" class="badge-count hidden">0</span>
+            </button>
+
+            <label class="toggle-wrap" title="Otomatis unduh file saat konversi selesai">
+              <input type="checkbox" id="autoDownloadToggle" checked />
+              <span class="toggle-slider"></span>
+              <span class="toggle-text">Auto</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Drawer Studio: Trim, Speed, Bass Boost, Normalize -->
+        <div id="studioDrawer" class="studio-drawer hidden">
+          <div class="studio-grid">
+            <div class="studio-block">
+              <div class="studio-block-head">
+                <label class="studio-title">Potong Audio (Trim)</label>
+                <button type="button" id="resetTrimBtn" class="mini-link">Reset</button>
+              </div>
+              <div class="trim-inputs">
+                <div class="time-field">
+                  <span class="time-label">Mulai</span>
+                  <input type="text" id="trimStart" placeholder="00:00" inputmode="numeric" maxlength="8" />
+                </div>
+                <span class="trim-sep">→</span>
+                <div class="time-field">
+                  <span class="time-label">Selesai</span>
+                  <input type="text" id="trimEnd" placeholder="Penuh" inputmode="numeric" maxlength="8" />
+                </div>
+              </div>
+              <p class="studio-hint" id="trimHint">Format MM:SS (kosongkan jika tidak ingin dipotong)</p>
+            </div>
+
+            <div class="studio-block">
+              <div class="studio-block-head">
+                <span class="studio-title">Efek &amp; Kecepatan</span>
+              </div>
+              <div class="fx-row">
+                <button type="button" id="bassBoostBtn" class="fx-chip" aria-pressed="false">
+                  <span class="fx-dot"></span> Bass Boost
+                </button>
+                <button type="button" id="normalizeBtn" class="fx-chip" aria-pressed="false">
+                  <span class="fx-dot"></span> Normalisasi Vol
+                </button>
+              </div>
+              <div class="speed-row" role="radiogroup" aria-label="Kecepatan Audio">
+                <span class="speed-label">Speed:</span>
+                <button type="button" class="speed-chip" data-speed="0.85">0.85x</button>
+                <button type="button" class="speed-chip active" data-speed="1">1.0x</button>
+                <button type="button" class="speed-chip" data-speed="1.15">1.15x</button>
+                <button type="button" class="speed-chip" data-speed="1.25">1.25x</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <!-- Error Alert -->
+      <div id="errorBox" class="alert alert-error hidden" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="8" x2="12" y2="12"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        <span id="errorText"></span>
+      </div>
+
+      <!-- Loading Preview -->
+      <div id="previewLoading" class="preview-loading hidden">
+        <div class="spinner"></div>
+        <span>Mengambil informasi video YouTube...</span>
+      </div>
+
+      <!-- Rich Video Preview + Editable Metadata -->
+      <div id="previewCard" class="preview-card hidden">
+        <div class="preview-bg" id="previewBg" aria-hidden="true"></div>
+        <div class="preview-content">
+          <div class="thumb-wrap">
+            <img id="previewThumb" src="" alt="Thumbnail video" />
+            <span id="previewDuration" class="duration-badge">00:00</span>
+          </div>
+          <div class="preview-meta">
+            <div class="meta-edit-row">
+              <label for="customTitleInput" class="meta-edit-label">Nama File MP3 (bisa diedit)</label>
+              <input type="text" id="customTitleInput" class="meta-input title-input" placeholder="Judul lagu / nama file" maxlength="120" />
+            </div>
+            <div class="meta-sub-row">
+              <input type="text" id="customArtistInput" class="meta-input artist-input" placeholder="Nama artist / channel" maxlength="80" />
+              <a id="previewOpenLink" class="yt-ext-link" href="#" target="_blank" rel="noopener noreferrer" title="Buka di YouTube">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                  <polyline points="15 3 21 3 21 9"/>
+                  <line x1="10" y1="14" x2="21" y2="3"/>
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3-Step Conversion Progress -->
+      <div id="progressSection" class="progress-section hidden">
+        <div class="progress-steps">
+          <div class="step-pill" id="step1"><span class="step-num">1</span> Info</div>
+          <div class="step-line"></div>
+          <div class="step-pill" id="step2"><span class="step-num">2</span> Convert</div>
+          <div class="step-line"></div>
+          <div class="step-pill" id="step3"><span class="step-num">3</span> Siap</div>
+        </div>
+        <div class="progress-header">
+          <div class="progress-stage">
+            <span class="pulse-dot"></span>
+            <span id="stageText">Memproses...</span>
+          </div>
+          <span id="progressPercent" class="progress-percent">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-bar" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Result Section with Custom Audio Visualizer Player -->
+      <div id="resultSection" class="result-section hidden">
+        <div class="result-top">
+          <div class="result-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+            <span>MP3 Siap Diputar!</span>
+          </div>
+          <div class="result-tags" id="resultTags"></div>
+        </div>
+
+        <div class="result-file-name" id="resultFilename">audio.mp3</div>
+
+        <!-- Custom Visualizer Audio Player -->
+        <div class="custom-player">
+          <canvas id="visualizerCanvas" class="visualizer-canvas" width="600" height="64" aria-hidden="true"></canvas>
+
+          <div class="player-controls">
+            <button type="button" id="playPauseBtn" class="play-btn" aria-label="Putar atau jeda audio">
+              <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="7,5 20,12 7,19"/>
+              </svg>
+              <svg class="icon-pause hidden" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="5" width="4.5" height="14" rx="1.2"/>
+                <rect x="13.5" y="5" width="4.5" height="14" rx="1.2"/>
+              </svg>
+            </button>
+
+            <button type="button" id="skipBackBtn" class="skip-btn" title="Mundur 10 detik" aria-label="Mundur 10 detik">-10s</button>
+
+            <div class="seek-wrap">
+              <input type="range" id="seekBar" class="seek-bar" min="0" max="100" value="0" step="0.1" aria-label="Posisi audio" />
+              <div class="time-readout">
+                <span id="currentTimeLabel">00:00</span>
+                <span id="totalTimeLabel">00:00</span>
+              </div>
+            </div>
+
+            <button type="button" id="skipFwdBtn" class="skip-btn" title="Maju 10 detik" aria-label="Maju 10 detik">+10s</button>
+          </div>
+          <audio id="audioPlayer" preload="metadata"></audio>
+        </div>
+
+        <div class="result-actions">
+          <a id="downloadLink" class="download-btn" href="#" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Download MP3</span>
+          </a>
+          <button type="button" id="resetBtn" class="secondary-btn">Convert Lain</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Highlights (compact, clean) -->
+    <section class="feature-strip" aria-label="Fitur Utama">
+      <div class="feature-item">
+        <span class="feature-ico">✂️</span>
+        <div>
+          <strong>Trim Presisi</strong>
+          <span>Potong intro/reff langsung</span>
+        </div>
+      </div>
+      <div class="feature-item">
+        <span class="feature-ico">🎛️</span>
+        <div>
+          <strong>Bass &amp; Speed</strong>
+          <span>Efek studio &amp; normalisasi</span>
+        </div>
+      </div>
+      <div class="feature-item">
+        <span class="feature-ico">🏷️</span>
+        <div>
+          <strong>Edit Tag MP3</strong>
+          <span>Atur judul &amp; artist bebas</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Session History -->
+    <section id="historySection" class="history-section hidden">
+      <div class="history-head">
+        <h3 class="history-title">Baru Saja Dikonversi</h3>
+        <button type="button" id="clearHistoryBtn" class="mini-link">Bersihkan</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+
+    <footer class="footer">
+      <p><strong>Jojo MP3 Converter</strong> • Mendukung <code>youtube.com</code>, <code>youtu.be</code>, <code>Shorts</code>, dan <code>YT Music</code>.</p>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

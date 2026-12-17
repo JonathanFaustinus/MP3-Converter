@@ -1,0 +1,10 @@
+node_modules/
+temp/
+bin/
+.vercel/
+.env
+.env.*
+*.env
+cookies.txt
+*cookies*.txt
+*.cookies
