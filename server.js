@@ -3,6 +3,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const ffmpegStaticPath = require('ffmpeg-static');
 
 const app = express();
@@ -73,6 +74,18 @@ function getCookiesArgs() {
 
   try {
     const cookiePath = path.join(os.tmpdir(), 'yt-cookies.txt');
+    const hashPath = path.join(os.tmpdir(), 'yt-cookies.hash');
+    const envHash = crypto.createHash('sha256').update(raw).digest('hex');
+
+    // Jangan timpa cookiePath jika env tidak berubah agar rotasi cookie yt-dlp tetap terjaga di container warm
+    if (
+      fs.existsSync(cookiePath) &&
+      fs.existsSync(hashPath) &&
+      fs.readFileSync(hashPath, 'utf8') === envHash
+    ) {
+      return ['--cookies', cookiePath];
+    }
+
     let content = raw.trim();
     if (content.includes('\\n') && !content.includes('\n')) {
       content = content.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
@@ -84,6 +97,7 @@ function getCookiesArgs() {
       }
     }
     fs.writeFileSync(cookiePath, content, 'utf8');
+    fs.writeFileSync(hashPath, envHash, 'utf8');
     return ['--cookies', cookiePath];
   } catch {
     return [];
@@ -159,7 +173,10 @@ function toAsciiFallback(name) {
 function parseFriendlyError(stderr) {
   const text = (stderr || '').toLowerCase();
   if (text.includes('confirm you') && text.includes('not a bot')) {
-    return 'YouTube memblokir IP server cloud (bot check). Tambahkan env YOUTUBE_COOKIES di Vercel atau jalankan secara lokal.';
+    const hasCookies = Boolean(process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim());
+    return hasCookies
+      ? 'Cookies YouTube di Vercel sudah kedaluwarsa atau ditolak YouTube (bot check IP cloud). Perbarui env YOUTUBE_COOKIES di Vercel atau gunakan mode lokal.'
+      : 'YouTube memblokir IP server cloud (bot check). Tambahkan env YOUTUBE_COOKIES di Vercel atau jalankan secara lokal.';
   }
   if (text.includes('video unavailable') || text.includes('this video is not available')) {
     return 'Video tidak tersedia atau telah dihapus.';
