@@ -23,5 +23,5 @@ Buka `http://localhost:3000` di browser (atau jalankan `start.bat` di Windows).
 Proyek ini sudah dilengkapi `vercel.json`, `api/index.js`, dan `scripts/install-ytdlp.js` untuk deploy serverless ke Vercel:
 
 1. Deploy dengan `vercel --prod` atau hubungkan repository ini di Vercel Dashboard.
-2. Tambahkan Environment Variable `YOUTUBE_COOKIES` di **Vercel Project Settings → Environment Variables** (berisi file Netscape `cookies.txt` dalam bentuk raw atau base64) agar konversi berjalan 24/7 dari server cloud Vercel.
-3. Jangan pernah menyimpan file `cookies.txt` atau `.env` di repository Git.
+2. Tambahkan Environment Variable **`RAPIDAPI_KEY`** (dari RapidAPI *YouTube MP3* `youtube-mp36.p.rapidapi.com`) di **Vercel Project Settings → Environment Variables** agar konversi berjalan 24/7 stabil di server cloud tanpa kendala cookies expired. *(Opsional: `YOUTUBE_COOKIES` juga didukung sebagai fallback `yt-dlp`.)*
+3. Jangan pernah menyimpan file `.env`, `cookies.txt`, atau API key di repository Git.

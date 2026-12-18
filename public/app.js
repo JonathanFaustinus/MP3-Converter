@@ -242,7 +242,7 @@ async function checkServerHealth() {
   try {
     const res = await fetch(`${apiBase}/api/health`);
     const data = await res.json();
-    if (data.ok && data.ytDlpReady && data.ffmpegReady) {
+    if (data.ok && (data.ytDlpReady || data.rapidApiConfigured) && data.ffmpegReady) {
       serverStatus.classList.remove('offline');
       serverStatusText.textContent = 'Online 24/7';
     } else {

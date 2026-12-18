@@ -1,5 +1,6 @@
 const express = require('express');
 const { spawn } = require('child_process');
+const { Readable } = require('stream');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -118,6 +119,85 @@ async function fetchYouTubeOEmbed(url) {
     thumbnail: data.thumbnail_url || '',
     webpageUrl: url
   };
+}
+
+function extractYouTubeId(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      return parsed.pathname.split('/').filter(Boolean)[0] || '';
+    }
+    if (parsed.pathname === '/watch') {
+      return parsed.searchParams.get('v') || '';
+    }
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (
+      parts.length >= 2 &&
+      ['shorts', 'embed', 'live'].includes(parts[0])
+    ) {
+      return parts[1];
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function getRapidApiConfig() {
+  const key = String(process.env.RAPIDAPI_KEY || '').trim();
+  const host = String(process.env.RAPIDAPI_HOST || 'youtube-mp36.p.rapidapi.com').trim();
+  return { enabled: Boolean(key), key, host };
+}
+
+async function fetchRapidApiMp3(videoId) {
+  const { enabled, key, host } = getRapidApiConfig();
+  if (!enabled) {
+    throw new Error('RAPIDAPI_KEY belum dikonfigurasi.');
+  }
+  if (!videoId) {
+    throw new Error('ID video YouTube tidak ditemukan pada link tersebut.');
+  }
+
+  const maxAttempts = 12;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const endpoint = `https://${host}/dl?id=${encodeURIComponent(videoId)}`;
+    const res = await fetch(endpoint, {
+      headers: {
+        'x-rapidapi-key': key,
+        'x-rapidapi-host': host
+      }
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('API Key RapidAPI tidak valid atau belum subscribe ke API YouTube MP3.');
+    }
+    if (res.status === 429) {
+      throw new Error('Kuota RapidAPI sudah habis / terkena rate limit. Cek dashboard RapidAPI kamu.');
+    }
+    if (!res.ok) {
+      throw new Error(`Layanan RapidAPI merespons error (${res.status}).`);
+    }
+
+    const data = await res.json();
+    if (data && data.status === 'ok' && data.link) {
+      return {
+        link: data.link,
+        title: data.title || '',
+        duration: Number(data.duration) || 0,
+        filesize: Number(data.filesize) || 0
+      };
+    }
+    if (data && data.status === 'processing' && attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, 1500));
+      continue;
+    }
+
+    const apiMsg = (data && (data.msg || data.error)) || 'Gagal mengambil MP3 dari RapidAPI.';
+    throw new Error(apiMsg);
+  }
+
+  throw new Error('Konversi RapidAPI melebihi batas waktu tunggu. Coba lagi sebentar.');
 }
 
 function isValidYouTubeUrl(rawUrl) {
@@ -278,12 +358,14 @@ async function getVideoInfoCached(url) {
 app.get('/api/health', (_req, res) => {
   const ytDlpExe = getYtDlpExecutable();
   const ffmpegExe = getFfmpegExecutable();
+  const rapid = getRapidApiConfig();
   res.json({
     ok: true,
     runtime: process.env.VERCEL ? 'vercel' : 'local',
     ytDlpReady: fs.existsSync(LOCAL_YTDLP_PATH) || ytDlpExe === 'yt-dlp',
     ffmpegReady: Boolean(ffmpegExe && fs.existsSync(ffmpegExe)),
-    cookiesConfigured: Boolean(process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim())
+    cookiesConfigured: Boolean(process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim()),
+    rapidApiConfigured: rapid.enabled
   });
 });
 
@@ -296,13 +378,28 @@ app.post('/api/info', async (req, res) => {
     });
   }
 
+  const cleanUrl = url.trim();
+  const rapid = getRapidApiConfig();
+
+  // Di Vercel dengan RapidAPI aktif, pakai oEmbed cepat untuk preview (hemat kuota RapidAPI & tanpa bot-check)
+  if (rapid.enabled && process.env.VERCEL) {
+    try {
+      const oembed = await fetchYouTubeOEmbed(cleanUrl);
+      if (oembed) {
+        return res.json(oembed);
+      }
+    } catch {
+      // lanjut ke yt-dlp jika oEmbed gagal
+    }
+  }
+
   try {
-    const info = await getVideoInfoCached(url.trim());
+    const info = await getVideoInfoCached(cleanUrl);
     res.json(info);
   } catch (err) {
     // Fallback resmi via YouTube oEmbed agar preview judul & thumbnail tetap tampil
     try {
-      const oembed = await fetchYouTubeOEmbed(url.trim());
+      const oembed = await fetchYouTubeOEmbed(cleanUrl);
       if (oembed) {
         return res.json(oembed);
       }
@@ -325,18 +422,23 @@ app.get('/api/convert-stream', async (req, res) => {
     });
   }
 
+  const rapid = getRapidApiConfig();
+  const useRapidPrimary = rapid.enabled && (Boolean(process.env.VERCEL) || process.env.USE_RAPIDAPI === '1');
+
   let title = String(req.query.title || '').trim();
   let artist = String(req.query.artist || '').trim();
   let duration = Number(req.query.duration) || 0;
 
-  if (!title) {
+  if (!title && !useRapidPrimary) {
     try {
       const info = await getVideoInfoCached(rawUrl);
       title = info.title;
       artist = artist || info.artist;
       duration = duration || info.duration;
     } catch (err) {
-      return res.status(400).json({ error: err.message });
+      if (!rapid.enabled) {
+        return res.status(400).json({ error: err.message });
+      }
     }
   }
 
@@ -357,12 +459,20 @@ app.get('/api/convert-stream', async (req, res) => {
   const bassBoost = req.query.bassBoost === '1' || req.query.bassBoost === 'true';
   const normalize = req.query.normalize === '1' || req.query.normalize === 'true';
 
-  const cleanTitle = sanitizeFilename(title || 'YouTube Audio');
-  const cleanArtist = (artist || 'YouTube').slice(0, 120);
-  const filename = `${cleanTitle}.mp3`;
-  const asciiFallback = toAsciiFallback(filename);
-  const encodedFilename = encodeURIComponent(filename);
+  const resolveFileMeta = (fallbackTitle, fallbackArtist) => {
+    const cleanTitle = sanitizeFilename(title || fallbackTitle || 'YouTube Audio');
+    const cleanArtist = (artist || fallbackArtist || 'YouTube').slice(0, 120);
+    const filename = `${cleanTitle}.mp3`;
+    return {
+      cleanTitle,
+      cleanArtist,
+      filename,
+      asciiFallback: toAsciiFallback(filename),
+      encodedFilename: encodeURIComponent(filename)
+    };
+  };
 
+  let fileMeta = resolveFileMeta('', '');
   let effectiveDuration = duration;
   if (hasStart && hasEnd) {
     effectiveDuration = endSec - startSec;
@@ -380,19 +490,17 @@ app.get('/api/convert-stream', async (req, res) => {
   const ytDlpExe = getYtDlpExecutable();
   const ffmpegExe = getFfmpegExecutable();
 
-  if (!ffmpegExe || !fs.existsSync(ffmpegExe)) {
+  const needsFfmpeg =
+    hasStart ||
+    hasEnd ||
+    bassBoost ||
+    normalize ||
+    speed !== '1' ||
+    bitrate !== '192';
+
+  if ((needsFfmpeg || !useRapidPrimary) && (!ffmpegExe || !fs.existsSync(ffmpegExe))) {
     return res.status(500).json({ error: 'FFmpeg binary tidak tersedia di server.' });
   }
-
-  const ytdlpArgs = [
-    '-f',
-    'bestaudio/best',
-    ...getYtDlpCommonArgs(),
-    '-o',
-    '-',
-    '--',
-    rawUrl
-  ];
 
   // Rangkai filter audio FFmpeg jika aktif
   const audioFilters = [];
@@ -406,46 +514,180 @@ app.get('/api/convert-stream', async (req, res) => {
     audioFilters.push(`atempo=${speed}`);
   }
 
-  const ffmpegArgs = [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-i',
-    'pipe:0'
+  const buildFfmpegArgs = (meta) => {
+    const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0'];
+    if (hasStart) {
+      args.push('-ss', String(startSec));
+    }
+    if (hasEnd) {
+      const clipDuration = hasStart ? endSec - startSec : endSec;
+      args.push('-t', String(clipDuration));
+    }
+    args.push('-vn');
+    if (audioFilters.length > 0) {
+      args.push('-af', audioFilters.join(','));
+    }
+    args.push(
+      '-c:a',
+      'libmp3lame',
+      '-b:a',
+      `${bitrate}k`,
+      '-id3v2_version',
+      '3',
+      '-metadata',
+      `title=${meta.cleanTitle}`,
+      '-metadata',
+      `artist=${meta.cleanArtist}`,
+      '-f',
+      'mp3',
+      'pipe:1'
+    );
+    return args;
+  };
+
+  const sendDownloadHeaders = (meta, sizeHint) => {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Filename', meta.encodedFilename);
+    const est = sizeHint || estimatedBytes;
+    if (est > 0) {
+      res.setHeader('X-Estimated-Size', String(est));
+    }
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${meta.asciiFallback}"; filename*=UTF-8''${meta.encodedFilename}`
+    );
+  };
+
+  const streamViaRapidApi = async () => {
+    const videoId = extractYouTubeId(rawUrl);
+    const rapidData = await fetchRapidApiMp3(videoId);
+    const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
+    const mp3Res = await fetch(rapidData.link);
+    if (!mp3Res.ok || !mp3Res.body) {
+      throw new Error(`Gagal mengunduh stream MP3 dari server RapidAPI (${mp3Res.status}).`);
+    }
+
+    const totalDuration = duration || rapidData.duration || 0;
+    let effectiveDur = totalDuration;
+    if (hasStart && hasEnd) effectiveDur = endSec - startSec;
+    else if (hasEnd) effectiveDur = totalDuration > 0 ? Math.min(totalDuration, endSec) : endSec;
+    else if (hasStart && totalDuration > startSec) effectiveDur = totalDuration - startSec;
+
+    const computedEst =
+      effectiveDur > 0
+        ? Math.round(((effectiveDur / speedNum) * Number(bitrate) * 1000) / 8)
+        : Number(mp3Res.headers.get('content-length')) || rapidData.filesize || 0;
+
+    const sourceStream = Readable.fromWeb(mp3Res.body);
+
+    if (!needsFfmpeg) {
+      if (res.headersSent) return;
+      sendDownloadHeaders(rapidMeta, Number(mp3Res.headers.get('content-length')) || rapidData.filesize || computedEst);
+      await new Promise((resolve, reject) => {
+        req.on('close', () => {
+          sourceStream.destroy();
+          resolve();
+        });
+        sourceStream.on('error', reject);
+        sourceStream.on('end', resolve);
+        sourceStream.pipe(res);
+      });
+      return;
+    }
+
+    await new Promise((resolve, reject) => {
+      const ffmpeg = spawn(ffmpegExe, buildFfmpegArgs(rapidMeta), { windowsHide: true });
+      let headersSent = false;
+      let finished = false;
+      let ffmpegStderr = '';
+
+      const cleanup = () => {
+        try { sourceStream.destroy(); } catch {}
+        try { if (!ffmpeg.killed) ffmpeg.kill('SIGKILL'); } catch {}
+      };
+
+      req.on('close', () => {
+        if (!finished) {
+          finished = true;
+          cleanup();
+          resolve();
+        }
+      });
+
+      sourceStream.on('error', (err) => {
+        if (!finished && !headersSent) {
+          finished = true;
+          cleanup();
+          reject(err);
+        }
+      });
+
+      ffmpeg.stdin.on('error', () => {});
+      ffmpeg.stderr.on('data', (chunk) => {
+        ffmpegStderr += chunk.toString('utf8');
+      });
+      ffmpeg.on('error', (err) => {
+        if (!finished && !headersSent) {
+          finished = true;
+          cleanup();
+          reject(new Error(`Gagal menjalankan FFmpeg: ${err.message}`));
+        }
+      });
+
+      sourceStream.pipe(ffmpeg.stdin);
+
+      ffmpeg.stdout.on('data', (chunk) => {
+        if (finished) return;
+        if (!headersSent) {
+          headersSent = true;
+          sendDownloadHeaders(rapidMeta, computedEst);
+        }
+        if (!res.write(chunk)) {
+          ffmpeg.stdout.pause();
+          res.once('drain', () => {
+            if (!finished) ffmpeg.stdout.resume();
+          });
+        }
+      });
+
+      ffmpeg.on('close', (code) => {
+        if (finished) return;
+        finished = true;
+        if (!headersSent) {
+          return reject(new Error(ffmpegStderr.trim() || `FFmpeg gagal memproses audio (kode ${code}).`));
+        }
+        res.end();
+        resolve();
+      });
+    });
+  };
+
+  if (useRapidPrimary) {
+    try {
+      await streamViaRapidApi();
+      return;
+    } catch (err) {
+      if (!res.headersSent) {
+        return res.status(400).json({ error: err.message || 'Gagal memproses audio via RapidAPI.' });
+      }
+      return;
+    }
+  }
+
+  const ytdlpArgs = [
+    '-f',
+    'bestaudio/best',
+    ...getYtDlpCommonArgs(),
+    '-o',
+    '-',
+    '--',
+    rawUrl
   ];
 
-  if (hasStart) {
-    ffmpegArgs.push('-ss', String(startSec));
-  }
-  if (hasEnd) {
-    const clipDuration = hasStart ? endSec - startSec : endSec;
-    ffmpegArgs.push('-t', String(clipDuration));
-  }
-
-  ffmpegArgs.push('-vn');
-
-  if (audioFilters.length > 0) {
-    ffmpegArgs.push('-af', audioFilters.join(','));
-  }
-
-  ffmpegArgs.push(
-    '-c:a',
-    'libmp3lame',
-    '-b:a',
-    `${bitrate}k`,
-    '-id3v2_version',
-    '3',
-    '-metadata',
-    `title=${cleanTitle}`,
-    '-metadata',
-    `artist=${cleanArtist}`,
-    '-f',
-    'mp3',
-    'pipe:1'
-  );
-
   const ytdlp = spawn(ytDlpExe, ytdlpArgs, { windowsHide: true });
-  const ffmpeg = spawn(ffmpegExe, ffmpegArgs, { windowsHide: true });
+  const ffmpeg = spawn(ffmpegExe, buildFfmpegArgs(fileMeta), { windowsHide: true });
 
   let headersSent = false;
   let finished = false;
@@ -465,10 +707,18 @@ app.get('/api/convert-stream', async (req, res) => {
     }
   };
 
-  const failBeforeHeaders = (message) => {
+  const failBeforeHeaders = async (message) => {
     if (finished || headersSent || res.headersSent) return;
     finished = true;
     cleanup();
+    if (rapid.enabled) {
+      try {
+        await streamViaRapidApi();
+        return;
+      } catch (rapidErr) {
+        return res.status(400).json({ error: rapidErr.message || message });
+      }
+    }
     res.status(400).json({ error: message });
   };
 
@@ -505,17 +755,7 @@ app.get('/api/convert-stream', async (req, res) => {
     if (finished) return;
     if (!headersSent) {
       headersSent = true;
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('X-Filename', encodedFilename);
-      if (estimatedBytes > 0) {
-        res.setHeader('X-Estimated-Size', String(estimatedBytes));
-      }
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedFilename}`
-      );
+      sendDownloadHeaders(fileMeta, estimatedBytes);
     }
 
     if (!res.write(chunk)) {
