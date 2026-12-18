@@ -563,11 +563,42 @@ app.get('/api/convert-stream', async (req, res) => {
   const streamViaRapidApi = async () => {
     const videoId = extractYouTubeId(rawUrl);
     const rapidData = await fetchRapidApiMp3(videoId);
-    const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
-    const mp3Res = await fetch(rapidData.link);
+
+    const fetchUpstreamMp3 = async (url) => {
+      return fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: '*/*'
+        }
+      });
+    };
+
+    let mp3Res = await fetchUpstreamMp3(rapidData.link);
+    if (!mp3Res.ok) {
+      await new Promise((r) => setTimeout(r, 1200));
+      mp3Res = await fetchUpstreamMp3(rapidData.link);
+    }
+
     if (!mp3Res.ok || !mp3Res.body) {
+      // Jika CDN RapidAPI memblokir IP cloud atau mengikat token ke IP user (CORS * tersedia),
+      // kembalikan direct link ke browser jika tidak memakai efek FFmpeg
+      if (!needsFfmpeg && !res.headersSent) {
+        const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
+        return res.status(200).json({
+          mode: 'direct',
+          link: rapidData.link,
+          filename: rapidMeta.filename,
+          title: rapidMeta.cleanTitle,
+          artist: rapidMeta.cleanArtist,
+          duration: duration || rapidData.duration || 0,
+          filesize: rapidData.filesize || 0
+        });
+      }
       throw new Error(`Gagal mengunduh stream MP3 dari server RapidAPI (${mp3Res.status}).`);
     }
+
+    const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
 
     const totalDuration = duration || rapidData.duration || 0;
     let effectiveDur = totalDuration;

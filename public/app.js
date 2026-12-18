@@ -792,7 +792,7 @@ convertForm.addEventListener('submit', async (e) => {
     if (bassBoostEnabled) params.set('bassBoost', '1');
     if (normalizeEnabled) params.set('normalize', '1');
 
-    const streamRes = await fetch(`${apiBase}/api/convert-stream?${params.toString()}`);
+    let streamRes = await fetch(`${apiBase}/api/convert-stream?${params.toString()}`);
 
     if (!streamRes.ok) {
       let errMessage = 'Gagal mengonversi audio ke MP3.';
@@ -805,10 +805,28 @@ convertForm.addEventListener('submit', async (e) => {
       throw new Error(errMessage);
     }
 
+    let filenameOverride = '';
+    const contentType = (streamRes.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      const directData = await streamRes.json();
+      if (directData && directData.mode === 'direct' && directData.link) {
+        filenameOverride = directData.filename || '';
+        setProgress(35, 'Mengunduh MP3 langsung dari CDN audio...');
+        streamRes = await fetch(directData.link);
+        if (!streamRes.ok) {
+          throw new Error(`Gagal mengunduh MP3 dari CDN (${streamRes.status}).`);
+        }
+      } else {
+        throw new Error((directData && directData.error) || 'Respons server tidak valid.');
+      }
+    }
+
     const encodedName = streamRes.headers.get('X-Filename');
-    const filename = encodedName
-      ? decodeURIComponent(encodedName)
-      : `${chosenTitle.replace(/[<>:"/\\|?*]/g, '').trim() || 'youtube-audio'}.mp3`;
+    const filename =
+      filenameOverride ||
+      (encodedName
+        ? decodeURIComponent(encodedName)
+        : `${chosenTitle.replace(/[<>:"/\\|?*]/g, '').trim() || 'youtube-audio'}.mp3`);
 
     const estimatedSize =
       Number(streamRes.headers.get('X-Estimated-Size')) ||
