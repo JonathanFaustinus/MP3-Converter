@@ -150,7 +150,15 @@ function getRapidApiConfig() {
   return { enabled: Boolean(key), key, host };
 }
 
-async function fetchRapidApiMp3(videoId) {
+function formatHms(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+async function fetchRapidApiMp3(videoId, trimOpts = null) {
   const { enabled, key, host } = getRapidApiConfig();
   if (!enabled) {
     throw new Error('RAPIDAPI_KEY belum dikonfigurasi.');
@@ -159,9 +167,16 @@ async function fetchRapidApiMp3(videoId) {
     throw new Error('ID video YouTube tidak ditemukan pada link tersebut.');
   }
 
-  const maxAttempts = 12;
+  const query = new URLSearchParams({ id: videoId });
+  if (trimOpts && trimOpts.cut) {
+    query.set('cut', '1');
+    query.set('sStart', formatHms(trimOpts.startSec || 0));
+    query.set('sEnd', formatHms(trimOpts.endSec || 0));
+  }
+
+  const maxAttempts = 16;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const endpoint = `https://${host}/dl?id=${encodeURIComponent(videoId)}`;
+    const endpoint = `https://${host}/dl?${query.toString()}`;
     const res = await fetch(endpoint, {
       headers: {
         'x-rapidapi-key': key,
@@ -562,8 +577,21 @@ app.get('/api/convert-stream', async (req, res) => {
 
   const streamViaRapidApi = async () => {
     const videoId = extractYouTubeId(rawUrl);
-    const rapidData = await fetchRapidApiMp3(videoId);
+    const canNativeCut = Boolean(hasEnd || (hasStart && duration > startSec));
+    const nativeTrimOpts =
+      canNativeCut && process.env.VERCEL
+        ? {
+            cut: true,
+            startSec: hasStart ? startSec : 0,
+            endSec: hasEnd ? endSec : duration
+          }
+        : null;
 
+    const rapidData = await fetchRapidApiMp3(videoId, nativeTrimOpts);
+
+    // Di Vercel, CDN MP3 RapidAPI (123tokyo.xyz) mengikat/membatasi IP cloud, namun mendukung CORS * langsung dari browser user.
+    // Jika nativeTrimOpts dipakai atau tidak butuh server-side FFmpeg, langsung arahkan ke direct mode cepat;
+    // jika butuh FFmpeg, coba fetch dari server terlebih dahulu dan fallback ke direct mode jika diblokir CDN.
     const fetchUpstreamMp3 = async (url) => {
       return fetch(url, {
         headers: {
@@ -574,17 +602,11 @@ app.get('/api/convert-stream', async (req, res) => {
       });
     };
 
-    let mp3Res = await fetchUpstreamMp3(rapidData.link);
-    if (!mp3Res.ok) {
-      await new Promise((r) => setTimeout(r, 1200));
-      mp3Res = await fetchUpstreamMp3(rapidData.link);
-    }
+    const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
+    const mp3Res = await fetchUpstreamMp3(rapidData.link);
 
     if (!mp3Res.ok || !mp3Res.body) {
-      // Jika CDN RapidAPI memblokir IP cloud atau mengikat token ke IP user (CORS * tersedia),
-      // kembalikan direct link ke browser jika tidak memakai efek FFmpeg
-      if (!needsFfmpeg && !res.headersSent) {
-        const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
+      if (!res.headersSent) {
         return res.status(200).json({
           mode: 'direct',
           link: rapidData.link,
@@ -592,13 +614,12 @@ app.get('/api/convert-stream', async (req, res) => {
           title: rapidMeta.cleanTitle,
           artist: rapidMeta.cleanArtist,
           duration: duration || rapidData.duration || 0,
-          filesize: rapidData.filesize || 0
+          filesize: rapidData.filesize || 0,
+          trimmedByCloud: Boolean(nativeTrimOpts)
         });
       }
       throw new Error(`Gagal mengunduh stream MP3 dari server RapidAPI (${mp3Res.status}).`);
     }
-
-    const rapidMeta = resolveFileMeta(rapidData.title, 'YouTube');
 
     const totalDuration = duration || rapidData.duration || 0;
     let effectiveDur = totalDuration;

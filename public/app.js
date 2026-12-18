@@ -806,11 +806,16 @@ convertForm.addEventListener('submit', async (e) => {
     }
 
     let filenameOverride = '';
+    let estimatedOverride = 0;
     const contentType = (streamRes.headers.get('content-type') || '').toLowerCase();
     if (contentType.includes('application/json')) {
       const directData = await streamRes.json();
       if (directData && directData.mode === 'direct' && directData.link) {
         filenameOverride = directData.filename || '';
+        estimatedOverride = Number(directData.filesize) || 0;
+        if (directData.duration && !info.duration) {
+          info.duration = directData.duration;
+        }
         setProgress(35, 'Mengunduh MP3 langsung dari CDN audio...');
         streamRes = await fetch(directData.link);
         if (!streamRes.ok) {
@@ -829,7 +834,9 @@ convertForm.addEventListener('submit', async (e) => {
         : `${chosenTitle.replace(/[<>:"/\\|?*]/g, '').trim() || 'youtube-audio'}.mp3`);
 
     const estimatedSize =
+      Number(streamRes.headers.get('content-length')) ||
       Number(streamRes.headers.get('X-Estimated-Size')) ||
+      estimatedOverride ||
       (info.duration > 0 ? Math.round((info.duration * Number(selectedBitrate) * 1000) / 8) : 0);
 
     const reader = streamRes.body.getReader();
